@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inventory Manager</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ====================================================================
+       BARRA SUPERIOR MINIMALISTA
+       ==================================================================== -->
+  <header class="top-nav">
+    <div class="top-nav__inner">
+      <div class="top-nav__left">
+        <button type="button" class="brand" data-nav="dashboard" aria-label="Ir al Resumen">
+          <span class="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+              <path d="m3.3 7 8.7 5 8.7-5"/>
+              <path d="M12 22V12"/>
+            </svg>
+          </span>
+          <span class="brand__name">Inventory Manager</span>
+        </button>
+
+        <nav class="top-nav__links" aria-label="Navegación principal">
+          <button type="button" class="nav-btn is-active" data-nav="dashboard">Resumen</button>
+          <button type="button" class="nav-btn" data-nav="productos">Productos</button>
+          <button type="button" class="nav-btn" data-nav="bajo-stock">
+            Bajo stock <span class="nav-count" id="nav-count-bajo-stock">(0)</span>
+          </button>
+          <button type="button" class="nav-btn" data-nav="movimientos">Movimientos</button>
+          <button type="button" class="nav-btn" data-nav="kardex">Kardex</button>
+          <button type="button" class="nav-btn" data-nav="categorias">Categorías</button>
+        </nav>
+      </div>
+
+      <div class="top-nav__actions">
+        <button type="button" class="api-status" id="api-status-btn" title="Estado de conexión con la API">
+          <span class="api-dot" aria-hidden="true"></span>
+          <span id="api-status-text">Conectando...</span>
+        </button>
+
+        <button type="button" class="btn btn--secondary" id="refresh-all-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+          Actualizar datos
+        </button>
+
+        <button type="button" class="btn btn--primary" data-open-modal="modal-movimiento">
+          + Registrar movimiento
+        </button>
+
+        <span class="avatar-btn" title="Administrador" aria-label="Usuario Administrador">MA</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================
+       CONTENIDO PRINCIPAL
+       ==================================================================== -->
+  <main class="main">
+    <div class="banner hidden" id="connection-banner" role="alert">
+      <p>
+        <strong>No se pudo conectar con la API.</strong>
+        Inicia <code>uvicorn app.main:app --reload</code> en <code>https://sistem-inv.vercel.app</code>.
+      </p>
+      <button type="button" class="btn btn--secondary btn--sm" id="retry-sync-btn">Reintentar</button>
+    </div>
+
+    <!-- ==================================================================
+         VISTA 1: RESUMEN
+         ================================================================== -->
+    <section class="view is-active" id="view-dashboard" aria-label="Resumen de inventario">
+      <div class="page-header">
+        <div>
+          <h1 class="page-header__title">Resumen del inventario</h1>
+          <p class="page-header__subtitle">Control en tiempo real de existencias, alerta de stock mínimo y Kardex</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn--secondary" id="export-csv-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" x2="12" y1="15" y2="3"/>
+            </svg>
+            Exportar CSV
+          </button>
+          <button type="button" class="btn btn--secondary" data-open-modal="modal-producto">
+            + Nuevo producto
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 KPI Cards -->
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <span class="kpi-card__label">Productos registrados</span>
+          <div class="kpi-card__value" id="kpi-productos">0</div>
+          <span class="kpi-card__meta" id="kpi-categorias-text">0 categorías activas</span>
+        </article>
+
+        <article class="kpi-card">
+          <span class="kpi-card__label">Unidades en stock</span>
+          <div class="kpi-card__value" id="kpi-unidades">0</div>
+          <span class="kpi-card__meta" id="kpi-movs-text">+0 entradas · 0 salidas</span>
+        </article>
+
+        <article class="kpi-card">
+          <span class="kpi-card__label">Valor estimado</span>
+          <div class="kpi-card__value" id="kpi-valor">$0.00</div>
+          <span class="kpi-card__meta">Costo promedio estimado (USD)</span>
+        </article>
+
+        <article class="kpi-card">
+          <span class="kpi-card__label">Alertas de bajo stock</span>
+          <div class="kpi-card__value" id="kpi-bajo-stock">0</div>
+          <span class="kpi-card__meta kpi-card__meta--danger" id="kpi-alert-text">Sin alertas pendientes</span>
+        </article>
+      </div>
+
+      <!-- 2 Charts -->
+      <div class="dashboard-charts">
+        <article class="card">
+          <div class="card__header">
+            <div>
+              <h2 class="card__title">Nivel de stock vs. mínimo requerido</h2>
+              <p class="card__subtitle">Línea vertical indica el umbral mínimo</p>
+            </div>
+          </div>
+          <div class="bar-chart" id="stock-bar-chart">
+            <p class="empty-state">Cargando productos...</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card__header">
+            <div>
+              <h2 class="card__title">Distribución por categoría</h2>
+              <p class="card__subtitle">Porcentaje de unidades totales</p>
+            </div>
+          </div>
+          <div class="cat-bars" id="category-bars">
+            <p class="empty-state">Cargando categorías...</p>
+          </div>
+        </article>
+      </div>
+
+      <!-- Recent Movements (Kardex) -->
+      <div class="table-card">
+        <div class="table-card__head">
+          <div>
+            <h2 class="card__title">Últimos movimientos (Kardex)</h2>
+            <p class="card__subtitle">Historial de entradas y salidas recientes</p>
+          </div>
+        </div>
+
+        <div class="underline-tabs" id="recent-mov-tabs" role="tablist" aria-label="Filtrar movimientos recientes">
+          <button type="button" class="tab-btn is-active" data-mov-filter="ALL">Todos</button>
+          <button type="button" class="tab-btn" data-mov-filter="ENTRADA">Entradas</button>
+          <button type="button" class="tab-btn" data-mov-filter="SALIDA">Salidas</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Producto</th>
+                <th>Categoría</th>
+                <th>Tipo</th>
+                <th class="text-right">Cantidad</th>
+                <th>Motivo</th>
+                <th class="text-right">Fecha</th>
+              </tr>
+            </thead>
+            <tbody id="recent-movements-body">
+              <tr><td colspan="7" class="empty-state">Cargando movimientos...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         VISTA 2: PRODUCTOS
+         ================================================================== -->
+    <section class="view" id="view-productos" aria-label="Catálogo de productos">
+      <div class="page-header">
+        <div>
+          <h1 class="page-header__title">Productos</h1>
+          <p class="page-header__subtitle">Catálogo completo conectado a <code>GET /productos</code></p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn--secondary" id="export-csv-btn-prod">Exportar CSV</button>
+          <button type="button" class="btn btn--primary" data-open-modal="modal-producto">+ Nuevo producto</button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div class="chip-group" id="product-category-chips"></div>
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input type="search" id="product-search" class="form-control" placeholder="Buscar por SKU o nombre...">
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-card__head">
+          <div>
+            <h2 class="card__title">Inventario general</h2>
+            <p class="card__subtitle" id="products-summary-text">Cargando productos...</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Producto</th>
+                <th>Categoría</th>
+                <th class="text-right">Precio unit.</th>
+                <th>Nivel de stock</th>
+                <th>Estado</th>
+                <th class="text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="products-table-body">
+              <tr><td colspan="7" class="empty-state">Cargando productos...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         VISTA 3: BAJO STOCK
+         ================================================================== -->
+    <section class="view" id="view-bajo-stock" aria-label="Alertas de bajo stock">
+      <div class="page-header">
+        <div>
+          <h1 class="page-header__title">Alertas de bajo stock</h1>
+          <p class="page-header__subtitle">Productos donde <code>stock_actual &le; stock_minimo</code></p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn--primary" data-open-modal="modal-movimiento">+ Registrar entrada</button>
+        </div>
+      </div>
+
+      <div class="alert-grid" id="low-stock-grid">
+        <p class="empty-state">Cargando alertas...</p>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         VISTA 4: MOVIMIENTOS
+         ================================================================== -->
+    <section class="view" id="view-movimientos" aria-label="Movimientos de inventario">
+      <div class="page-header">
+        <div>
+          <h1 class="page-header__title">Movimientos</h1>
+          <p class="page-header__subtitle">Registro atómico de entradas y salidas con <code>SELECT ... FOR UPDATE</code></p>
+        </div>
+      </div>
+
+      <div class="split-layout">
+        <article class="card">
+          <div class="card__header">
+            <div>
+              <h2 class="card__title">Registrar movimiento</h2>
+              <p class="card__subtitle">Envío directo a <code>POST /movimientos</code></p>
+            </div>
+          </div>
+
+          <form id="inline-mov-form" class="form-grid" novalidate>
+            <div class="form-field form-field--full">
+              <label class="form-label" for="inline-mov-prod">Producto <span>*</span></label>
+              <select id="inline-mov-prod" name="producto_id" class="form-control" required></select>
+            </div>
+
+            <div class="form-field form-field--full">
+              <span class="form-label">Tipo <span>*</span></span>
+              <div class="segmented">
+                <input type="radio" name="tipo" id="inline-tipo-in" value="ENTRADA" checked>
+                <label for="inline-tipo-in">ENTRADA</label>
+                <input type="radio" name="tipo" id="inline-tipo-out" value="SALIDA">
+                <label for="inline-tipo-out">SALIDA</label>
+              </div>
+            </div>
+
+            <div class="form-field form-field--full">
+              <label class="form-label" for="inline-mov-cant">Cantidad <span>*</span></label>
+              <input id="inline-mov-cant" name="cantidad" type="number" min="1" step="1" class="form-control mono" placeholder="Ej: 5" required>
+            </div>
+
+            <div class="form-field form-field--full">
+              <div class="preview-box" id="inline-mov-preview">
+                <span>Stock resultante estimado</span>
+                <strong class="mono">—</strong>
+              </div>
+            </div>
+
+            <div class="form-field form-field--full">
+              <label class="form-label" for="inline-mov-motivo">Motivo <span>*</span></label>
+              <textarea id="inline-mov-motivo" name="motivo" class="form-control" placeholder="Ej: Reposición de proveedor" required></textarea>
+            </div>
+
+            <div class="form-field form-field--full hidden" id="inline-mov-error"></div>
+
+            <div class="form-field form-field--full">
+              <button type="submit" class="btn btn--primary" style="width: 100%;">Guardar movimiento</button>
+            </div>
+          </form>
+        </article>
+
+        <div class="table-card">
+          <div class="table-card__head">
+            <div>
+              <h2 class="card__title">Bitácora global</h2>
+              <p class="card__subtitle">Entradas y salidas recientes</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Producto</th>
+                  <th>Tipo</th>
+                  <th class="text-right">Cant.</th>
+                  <th>Motivo</th>
+                  <th class="text-right">Fecha</th>
+                </tr>
+              </thead>
+              <tbody id="movements-table-body">
+                <tr><td colspan="6" class="empty-state">Cargando movimientos...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         VISTA 5: KARDEX
+         ================================================================== -->
+    <section class="view" id="view-kardex" aria-label="Historial Kardex">
+      <div class="page-header">
+        <div>
+          <h1 class="page-header__title">Kardex</h1>
+          <p class="page-header__subtitle">Trazabilidad por producto (<code>GET /productos/{id}/kardex</code>)</p>
+        </div>
+        <div class="page-header__actions">
+          <select id="kardex-select" class="form-control" style="min-width: 260px;" aria-label="Seleccionar producto"></select>
+        </div>
+      </div>
+
+      <div class="kardex-tabs" id="kardex-tabs"></div>
+
+      <article class="card kardex-header-card">
+        <div>
+          <span class="badge badge--neutral" id="kardex-status-badge">Producto</span>
+          <h2 class="card__title" id="kardex-product-name" style="margin-top: 8px; font-size: 1.18rem;">Selecciona un producto</h2>
+          <p class="card__subtitle" id="kardex-product-meta">GET /productos/{id}/kardex</p>
+        </div>
+        <div class="kardex-summary-pills">
+          <div class="summary-pill"><span>Stock actual</span><strong id="kardex-stock-actual">0</strong></div>
+          <div class="summary-pill"><span>Stock mínimo</span><strong id="kardex-stock-minimo">0</strong></div>
+          <div class="summary-pill"><span>Movimientos</span><strong id="kardex-total-movs">0</strong></div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__header">
+          <div>
+            <h3 class="card__title">Línea de tiempo</h3>
+            <p class="card__subtitle">Ordenada del movimiento más reciente al más antiguo</p>
+          </div>
+          <button type="button" class="btn btn--primary btn--sm" id="kardex-new-mov-btn">+ Nuevo movimiento</button>
+        </div>
+        <div class="timeline" id="kardex-timeline">
+          <p class="empty-state">Selecciona un producto para ver su Kardex.</p>
+        </div>
+      </article>
+    </section>
+
+    <!-- ==================================================================
+         VISTA 6: CATEGORÍAS
+         ================================================================== -->
+    <section class="view" id="view-categorias" aria-label="Categorías">
+      <div class="page-header">
+        <div>
+          <h1 class="page-header__title">Categorías</h1>
+          <p class="page-header__subtitle">Organización del catálogo (<code>GET /categorias</code> y <code>POST /categorias</code>)</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn--primary" data-open-modal="modal-categoria">+ Nueva categoría</button>
+        </div>
+      </div>
+
+      <div class="category-grid" id="categories-grid">
+        <p class="empty-state">Cargando categorías...</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <span>Inventory Manager · Conectado a <code>http://127.0.0.1:8000</code></span>
+    <span>FastAPI · psycopg · PostgreSQL (Supabase)</span>
+  </footer>
+
+  <!-- ====================================================================
+       MODALES
+       ==================================================================== -->
+  <div id="modal-producto" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-prod-title">
+    <div class="modal__backdrop" data-close-modal></div>
+    <div class="modal__dialog">
+      <div class="modal__header">
+        <div>
+          <h2 id="modal-prod-title">Nuevo producto</h2>
+          <p>Se guarda directamente en Supabase vía <code>POST /productos</code></p>
+        </div>
+        <button type="button" class="modal__close" data-close-modal aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="modal-prod-form" novalidate>
+        <div class="modal__body">
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="form-label" for="mprod-sku">SKU único <span>*</span></label>
+              <input id="mprod-sku" name="sku" type="text" class="form-control mono" placeholder="CAB-001" required maxlength="64">
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="mprod-cat">Categoría</label>
+              <select id="mprod-cat" name="categoria_id" class="form-control"></select>
+            </div>
+            <div class="form-field form-field--full">
+              <label class="form-label" for="mprod-nombre">Nombre <span>*</span></label>
+              <input id="mprod-nombre" name="nombre" type="text" class="form-control" placeholder="Ej: Cable USB-C a HDMI 2m" required maxlength="150">
+            </div>
+            <div class="form-field form-field--full">
+              <label class="form-label" for="mprod-desc">Descripción</label>
+              <textarea id="mprod-desc" name="descripcion" class="form-control" placeholder="Especificaciones opcionales"></textarea>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="mprod-precio">Precio unitario <span>*</span></label>
+              <input id="mprod-precio" name="precio_unitario" type="number" min="0" step="0.01" class="form-control mono" placeholder="0.00" required>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="mprod-stock">Stock inicial</label>
+              <input id="mprod-stock" name="stock_actual" type="number" min="0" step="1" class="form-control mono" value="0">
+            </div>
+            <div class="form-field form-field--full">
+              <label class="form-label" for="mprod-min">Stock mínimo de alerta</label>
+              <input id="mprod-min" name="stock_minimo" type="number" min="0" step="1" class="form-control mono" value="5">
+            </div>
+          </div>
+          <div class="form-error hidden" id="modal-prod-error"></div>
+        </div>
+        <div class="modal__footer">
+          <button type="button" class="btn btn--secondary" data-close-modal>Cancelar</button>
+          <button type="submit" class="btn btn--primary">Guardar producto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-categoria" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-cat-title">
+    <div class="modal__backdrop" data-close-modal></div>
+    <div class="modal__dialog">
+      <div class="modal__header">
+        <div>
+          <h2 id="modal-cat-title">Nueva categoría</h2>
+          <p>Se guarda directamente en Supabase vía <code>POST /categorias</code></p>
+        </div>
+        <button type="button" class="modal__close" data-close-modal aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="modal-cat-form" novalidate>
+        <div class="modal__body">
+          <div class="form-field">
+            <label class="form-label" for="mcat-nombre">Nombre único <span>*</span></label>
+            <input id="mcat-nombre" name="nombre" type="text" class="form-control" placeholder="Ej: Cables y adaptadores" required maxlength="100">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="mcat-desc">Descripción</label>
+            <textarea id="mcat-desc" name="descripcion" class="form-control" placeholder="Describe brevemente esta categoría"></textarea>
+          </div>
+          <div class="form-error hidden" id="modal-cat-error"></div>
+        </div>
+        <div class="modal__footer">
+          <button type="button" class="btn btn--secondary" data-close-modal>Cancelar</button>
+          <button type="submit" class="btn btn--primary">Crear categoría</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-movimiento" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-mov-title">
+    <div class="modal__backdrop" data-close-modal></div>
+    <div class="modal__dialog">
+      <div class="modal__header">
+        <div>
+          <h2 id="modal-mov-title">Registrar movimiento</h2>
+          <p>Operación atómica vía <code>POST /movimientos</code></p>
+        </div>
+        <button type="button" class="modal__close" data-close-modal aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="modal-mov-form" novalidate>
+        <div class="modal__body">
+          <div class="form-field">
+            <label class="form-label" for="mmov-prod">Producto <span>*</span></label>
+            <select id="mmov-prod" name="producto_id" class="form-control" required></select>
+          </div>
+          <div class="form-field">
+            <span class="form-label">Tipo <span>*</span></span>
+            <div class="segmented">
+              <input type="radio" name="tipo" id="mtipo-in" value="ENTRADA" checked>
+              <label for="mtipo-in">ENTRADA</label>
+              <input type="radio" name="tipo" id="mtipo-out" value="SALIDA">
+              <label for="mtipo-out">SALIDA</label>
+            </div>
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="mmov-cant">Cantidad <span>*</span></label>
+            <input id="mmov-cant" name="cantidad" type="number" min="1" step="1" class="form-control mono" placeholder="Ej: 5" required>
+          </div>
+          <div class="preview-box" id="modal-mov-preview">
+            <span>Stock resultante estimado</span>
+            <strong class="mono">—</strong>
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="mmov-motivo">Motivo <span>*</span></label>
+            <textarea id="mmov-motivo" name="motivo" class="form-control" placeholder="Ej: Reposición de proveedor" required></textarea>
+          </div>
+          <div class="form-error hidden" id="modal-mov-error"></div>
+        </div>
+        <div class="modal__footer">
+          <button type="button" class="btn btn--secondary" data-close-modal>Cancelar</button>
+          <button type="submit" class="btn btn--primary">Confirmar movimiento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
