@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const API_BASE = "https://sistem-inv.vercel.app";
+  const API_BASE = "http://127.0.0.1:8000";
 
   const state = {
     productos: [],
